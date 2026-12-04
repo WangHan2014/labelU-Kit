@@ -261,6 +261,8 @@
   "pause": "Pause",
   "previous": "Previous",
   "next": "Next",
+  "nextUnannotated": "Next unannotated",
+  "noMoreUnannotatedSamples": "No more unannotated samples",
   "increaseRate": "Increase rate",
   "decreaseRate": "Decrease rate",
   "forward": "Forward",

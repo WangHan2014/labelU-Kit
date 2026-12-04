@@ -40,7 +40,13 @@ export async function getSamples({
   return await request.get(`/v1/tasks/${task_id}/samples`, {
     params: {
       ...params,
-      page: typeof params.page === 'undefined' ? 0 : params.page - 1,
+      // 后端要求 after/before/page 三选一：使用游标查询时不传 page
+      page:
+        typeof params.after === 'undefined' && typeof params.before === 'undefined'
+          ? typeof params.page === 'undefined'
+            ? 0
+            : params.page - 1
+          : undefined,
     },
   });
 }
