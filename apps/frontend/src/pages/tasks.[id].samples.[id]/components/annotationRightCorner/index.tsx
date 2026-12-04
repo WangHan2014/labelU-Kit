@@ -15,7 +15,7 @@ import { imageAnnotationRef, videoAnnotationRef, audioAnnotationRef } from '@/pa
 import type { SampleListResponse, SampleResponse } from '@/api/types';
 import { MediaType, SampleState } from '@/api/types';
 import type { getSample } from '@/api/services/samples';
-import { autoLabelSample, updateSampleState, updateSampleAnnotationResult } from '@/api/services/samples';
+import { autoLabelSample, getSamples, updateSampleState, updateSampleAnnotationResult } from '@/api/services/samples';
 import { message } from '@/StaticAnt';
 import useMe from '@/hooks/useMe';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -77,7 +77,10 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
   const sampleId = routeParams.sampleId;
   const { samples, setSamples, task, currentEditingUser } = useContext(AnnotationContext);
   const sampleIndex = _.findIndex(samples, (sample: SampleResponse) => sample.id === +sampleId!);
-  const isLastSample = _.findIndex(samples, { id: +sampleId! }) === samples.length - 1;
+  // 已加载列表的末尾（分页加载时可能不是全局末尾）
+  const isLoadedEnd = sampleIndex === samples.length - 1;
+  // 全局最后一条样本：结合 totalSize 判定，避免分页未加载完时提前进入结束页
+  const isLastSample = sampleIndex === totalSize - 1;
   const isFirstSample = _.findIndex(samples, { id: +sampleId! }) === 0;
   const routeSample = (useRouteLoaderData('annotation') as any).sample as Awaited<ReturnType<typeof getSample>>;
   const currentSample = routeSample.data;
@@ -94,11 +97,11 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
 
   // 第一次进入就是40的倍数时，获取下一页数据
   useEffect(() => {
-    if (isLastSample && samples.length < totalSize && !isLastPage) {
+    if (isLoadedEnd && samples.length < totalSize && !isLastPage) {
       // TODO: fetchNext 调用两次
       fetchNext?.();
     }
-  }, [fetchNext, isLastSample, samples.length, totalSize, isLastPage]);
+  }, [fetchNext, isLoadedEnd, samples.length, totalSize, isLastPage]);
 
   const navigateWithSearch = useCallback(
     (to: string) => {
@@ -337,14 +340,25 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
     );
 
     // 切换到下一个文件
-    if (!isLastSample) {
-      navigateWithSearch(`/tasks/${taskId}/samples/${_.get(samples, `[${sampleIndex + 1}].id`)}`);
-    } else {
+    const nextId = _.get(samples, `[${sampleIndex + 1}].id`);
+    if (isLastSample) {
       navigateWithSearch(`/tasks/${taskId}/samples/finished`);
+    } else if (nextId !== undefined) {
+      navigateWithSearch(`/tasks/${taskId}/samples/${nextId}`);
+    } else {
+      // 已加载到末尾但任务还有更多样本，先加载下一页
+      fetchNext?.();
     }
   };
 
   const handleNextSample = useCallback(() => {
+    // 已加载到末尾但任务还有更多样本：先加载下一页，避免跳到不存在的样本或误入结束页
+    if (isLoadedEnd && !isLastSample) {
+      fetchNext?.();
+
+      return;
+    }
+
     // 到达分页边界，触发加载下一页
     if (sampleIndex === samples.length - 2 && samples.length < totalSize) {
       fetchNext?.();
@@ -369,6 +383,7 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
     totalSize,
     noSave,
     isLastSample,
+    isLoadedEnd,
     fetchNext,
     navigateWithSearch,
     taskId,
@@ -412,6 +427,34 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
 
     navigateWithSearch(`/tasks/${taskId}/samples/${_.get(samples, `[${sampleIndex - 1}].id`)}`);
   }, [sampleIndex, noSave, navigateWithSearch, taskId, samples, saveCurrentSample]);
+
+  // 跳到当前样本之后的第一个未标注样本（依赖后端 states 过滤；旧后端忽略该参数时降级为提示）
+  const handleNextUnannotatedSample = useCallback(async () => {
+    if (!taskId || !sampleId) {
+      return;
+    }
+
+    await saveCurrentSample();
+
+    let nextSample: SampleResponse | undefined;
+    try {
+      const response = await getSamples({
+        task_id: +taskId,
+        after: +sampleId,
+        size: 1,
+        states: SampleState.NEW,
+      });
+      nextSample = response.data[0];
+    } catch {
+      nextSample = undefined;
+    }
+
+    if (nextSample && nextSample.state === SampleState.NEW) {
+      navigateWithSearch(`/tasks/${taskId}/samples/${nextSample.id}`);
+    } else {
+      message.info(t('noMoreUnannotatedSamples'));
+    }
+  }, [sampleId, navigateWithSearch, saveCurrentSample, t, taskId]);
 
   const onKeyDown = debounce(
     useCallback(
@@ -593,6 +636,12 @@ const AnnotationRightCorner = ({ noSave, fetchNext, totalSize, isLastPage }: Ann
           {t('previous')}
         </Button>
       )}
+      <Button
+        onClick={commonController.debounce(handleNextUnannotatedSample, 100)}
+        disabled={isGlobalLoading || !isMeTheCurrentUser}
+      >
+        {t('nextUnannotated')}
+      </Button>
       {isLastSample ? (
         <Button
           type="primary"

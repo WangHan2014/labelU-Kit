@@ -261,6 +261,8 @@
   "pause": "暂停",
   "previous": "上一个",
   "next": "下一个",
+  "nextUnannotated": "下一个未标注",
+  "noMoreUnannotatedSamples": "没有更多未标注样本",
   "increaseRate": "加速",
   "decreaseRate": "减速",
   "forward": "前进",

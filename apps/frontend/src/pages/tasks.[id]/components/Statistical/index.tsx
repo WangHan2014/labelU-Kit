@@ -7,7 +7,8 @@ import { FlexLayout } from '@labelu/components-react';
 import { useTranslation } from '@labelu/i18n';
 
 import type { TaskLoaderResult } from '@/loaders/task.loader';
-import { MediaType } from '@/api/types';
+import { MediaType, SampleState } from '@/api/types';
+import { getSamples } from '@/api/services/samples';
 import useMe from '@/hooks/useMe';
 
 import commonController from '../../../../utils/common';
@@ -68,9 +69,23 @@ const Statistical = () => {
 
   const navigate = useNavigate();
 
-  const handleGoAnnotation = () => {
+  const handleGoAnnotation = async () => {
     if (!samples || samples.data.length === 0) {
       return;
+    }
+
+    try {
+      // 直达第一个未标注样本；state:asc 经后端 case-when 映射为 NEW(0)→SKIPPED(1)→DONE(2)
+      const response = await getSamples({ task_id: +taskId!, sort: 'state:asc', size: 1 });
+      const first = response.data[0];
+
+      // 向前兼容：旧后端无 case-when 映射时可能返回非 NEW 样本，降级为旧行为
+      if (first?.state === SampleState.NEW) {
+        navigate(`/tasks/${taskId}/samples/${first.id}`);
+        return;
+      }
+    } catch {
+      // 查询失败时降级为旧行为
     }
 
     navigate(`/tasks/${taskId}/samples/${samples.data[0].id}`);
